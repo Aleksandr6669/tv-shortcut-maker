@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TV Shortcut Studio</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at 18% 12%, #19243d 0%, #0c1018 58%, #070a10 100%);
+    color: #f3f6fc;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 22px 42px 16px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    background: rgba(10,14,22,0.75);
+  }
+  .brand { font-size: 24px; font-weight: 700; letter-spacing: 0.3px; display: flex; align-items: center; gap: 12px; }
+  .brand span.dot { width: 12px; height: 12px; border-radius: 50%; background: linear-gradient(135deg, #38bdf8, #c084fc); box-shadow: 0 0 14px #38bdf8; }
+  .tabs { display: flex; gap: 12px; }
+  .tab {
+    background: rgba(255,255,255,0.07); color: rgba(255,255,255,0.82);
+    border: 2px solid transparent; border-radius: 14px;
+    padding: 11px 26px; font-size: 17px; font-weight: 600; cursor: pointer;
+    transition: all .15s ease;
+  }
+  .tab.active { background: rgba(56,189,248,0.2); color: #fff; border-color: rgba(56,189,248,0.55); }
+  .tab:focus, button:focus, .card:focus, input:focus {
+    outline: none; border-color: #38bdf8 !important;
+    box-shadow: 0 0 0 3px rgba(56,189,248,0.38);
+  }
+  .main { padding: 26px 42px 42px; }
+  .grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 16px;
+  }
+  .card {
+    background: rgba(255,255,255,0.055);
+    border: 2px solid rgba(255,255,255,0.08);
+    border-radius: 18px; padding: 16px;
+    display: flex; align-items: center; gap: 14px;
+    cursor: pointer; transition: transform .12s ease, background .12s ease;
+  }
+  .card:focus, .card:hover { background: rgba(255,255,255,0.11); transform: translateY(-2px); }
+  .card img { width: 54px; height: 54px; border-radius: 12px; object-fit: contain; background: rgba(255,255,255,0.06); flex-shrink: 0; }
+  .card .info { min-width: 0; }
+  .card .name { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .pkg { font-size: 12px; color: rgba(255,255,255,0.48); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .badge {
+    display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 999px;
+    font-size: 11px; font-weight: 600;
+    background: rgba(251,191,36,0.18); color: #fcd34d;
+  }
+  .badge.ok { background: rgba(52,211,153,0.16); color: #6ee7b7; }
+
+  .panel {
+    max-width: 860px; margin: 0 auto;
+    background: rgba(255,255,255,0.055);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 22px; padding: 28px;
+  }
+  .presets { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+  .chip {
+    background: rgba(255,255,255,0.08); color: #e2e8f0;
+    border: 2px solid transparent; border-radius: 999px;
+    padding: 8px 16px; font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  .row { display: flex; gap: 12px; margin-bottom: 16px; align-items: center; }
+  input {
+    flex: 1; background: rgba(0,0,0,0.35); color: #fff;
+    border: 2px solid rgba(255,255,255,0.14); border-radius: 14px;
+    padding: 13px 16px; font-size: 17px;
+  }
+  .btn {
+    background: rgba(255,255,255,0.12); color: #fff;
+    border: 2px solid transparent; border-radius: 14px;
+    padding: 13px 22px; font-size: 16px; font-weight: 600; cursor: pointer;
+  }
+  .btn.primary { background: linear-gradient(135deg, #0ea5e9, #8b5cf6); }
+  .site-card {
+    display: flex; align-items: center; gap: 18px;
+    background: rgba(0,0,0,0.28); border-radius: 16px; padding: 16px; margin: 18px 0;
+  }
+  .site-card img { width: 64px; height: 64px; border-radius: 14px; background: rgba(255,255,255,0.08); object-fit: contain; }
+
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(4,7,13,0.78);
+    display: none; align-items: center; justify-content: center; z-index: 50;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    width: 560px; background: #141c2e; border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 22px; padding: 28px;
+  }
+  .modal-head { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+  .modal-head img { width: 68px; height: 68px; border-radius: 16px; background: rgba(255,255,255,0.06); }
+  .modal label { display: block; font-size: 13px; color: rgba(255,255,255,0.6); margin-bottom: 6px; }
+  .modal .actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 22px; }
+
+  #previewBar {
+    position: fixed; top: 0; left: 0; right: 0; height: 108px;
+    background: #0d1322; border-bottom: 1px solid rgba(255,255,255,0.12);
+    display: none; align-items: center; justify-content: space-between;
+    padding: 0 32px; z-index: 60;
+  }
+  #previewBar.open { display: flex; }
+  #toast {
+    position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%);
+    background: rgba(15,23,42,0.95); border: 1px solid rgba(56,189,248,0.45);
+    padding: 12px 24px; border-radius: 999px; font-size: 15px;
+    opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 80;
+  }
+  #toast.show { opacity: 1; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div id="previewBar">
+  <div>
+    <div style="font-size:18px;font-weight:700" id="pvTitle">Предпросмотр сайта</div>
+    <div style="font-size:13px;color:rgba(255,255,255,0.55)" id="pvUrl"></div>
+  </div>
+  <div style="display:flex;gap:12px">
+    <button class="btn primary" onclick="installCurrentSite()">Установить в лаунчер</button>
+    <button class="btn" onclick="closePreview()">Закрыть</button>
+  </div>
+</div>
+
+<div class="topbar">
+  <div class="brand"><span class="dot"></span>TV Shortcut Studio</div>
+  <div class="tabs">
+    <button id="tabApps" class="tab active" onclick="switchTab('apps')">Приложения</button>
+    <button id="tabSites" class="tab" onclick="switchTab('sites')">Сайты</button>
+  </div>
+</div>
+
+<div class="main">
+  <div id="viewApps">
+    <div id="appsGrid" class="grid">Загрузка приложений...</div>
+  </div>
+
+  <div id="viewSites" class="hidden">
+    <div class="panel">
+      <div style="font-size:15px;color:rgba(255,255,255,0.68);margin-bottom:12px">Быстрый выбор или введите свой адрес:</div>
+      <div class="presets">
+        <button class="chip" onclick="pickPreset('https://glovoapp.com','Glovo')">Glovo</button>
+        <button class="chip" onclick="pickPreset('https://music.youtube.com','YouTube Music')">YouTube Music</button>
+        <button class="chip" onclick="pickPreset('https://web.telegram.org','Telegram')">Telegram</button>
+        <button class="chip" onclick="pickPreset('https://rozetka.com.ua','Rozetka')">Rozetka</button>
+        <button class="chip" onclick="pickPreset('https://megogo.net','MEGOGO')">MEGOGO</button>
+      </div>
+      <div class="row">
+        <input id="siteUrl" type="url" placeholder="https://example.com" value="https://glovoapp.com">
+        <button class="btn" onclick="loadSiteMeta()">Подтянуть данные</button>
+      </div>
+      <div class="site-card">
+        <img id="siteIcon" src="" alt="">
+        <div style="flex:1">
+          <div style="font-size:13px;color:rgba(255,255,255,0.55);margin-bottom:6px">Название ярлыка (подтягивается автоматически, можно изменить):</div>
+          <input id="siteName" type="text" placeholder="Название сайта" style="width:100%">
+        </div>
+      </div>
+      <div style="display:flex;gap:12px;justify-content:flex-end">
+        <button class="btn" onclick="openPreview()">Открыть и проверить сайт</button>
+        <button class="btn primary" onclick="installCurrentSite()">Установить в лаунчер</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="appModal" class="modal-bg">
+  <div class="modal">
+    <div class="modal-head">
+      <img id="mIcon" src="" alt="">
+      <div style="min-width:0">
+        <div style="font-size:20px;font-weight:700" id="mOrigName"></div>
+        <div style="font-size:13px;color:rgba(255,255,255,0.5)" id="mPkg"></div>
+      </div>
+    </div>
+    <label for="mName">Название ярлыка в лаунчере (можно изменить):</label>
+    <input id="mName" type="text" style="width:100%">
+    <div class="actions">
+      <button class="btn" onclick="closeModal()">Отмена</button>
+      <button id="mInstallBtn" class="btn primary" onclick="installSelectedApp()">Установить в лаунчер</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+  let apps = [];
+  let selectedApp = null;
+  let currentSiteIcon = '';
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(window._tt);
+    window._tt = setTimeout(() => t.classList.remove('show'), 2800);
+  }
+
+  function switchTab(tab) {
+    document.getElementById('tabApps').classList.toggle('active', tab === 'apps');
+    document.getElementById('tabSites').classList.toggle('active', tab === 'sites');
+    document.getElementById('viewApps').classList.toggle('hidden', tab !== 'apps');
+    document.getElementById('viewSites').classList.toggle('hidden', tab !== 'sites');
+  }
+
+  function loadApps() {
+    if (!window.AndroidTV) return;
+    try {
+      apps = JSON.parse(window.AndroidTV.getInstalledApps() || '[]');
+    } catch (e) { apps = []; }
+    const grid = document.getElementById('appsGrid');
+    grid.innerHTML = '';
+    apps.forEach((a, idx) => {
+      const el = document.createElement('button');
+      el.className = 'card';
+      el.innerHTML =
+        '<img src="' + (a.icon || '') + '" alt="">' +
+        '<div class="info">' +
+          '<div class="name">' + escapeHtml(a.label) + '</div>' +
+          '<div class="pkg">' + escapeHtml(a.pkg) + '</div>' +
+          '<span class="badge ' + (a.hasLeanback ? 'ok' : '') + '">' +
+            (a.hasLeanback ? 'Есть в ТВ' : 'Нет в лаунчере') +
+          '</span>' +
+        '</div>';
+      el.onclick = () => openAppModal(a);
+      grid.appendChild(el);
+      if (idx === 0) setTimeout(() => el.focus(), 100);
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function openAppModal(app) {
+    selectedApp = app;
+    document.getElementById('mIcon').src = app.icon || '';
+    document.getElementById('mOrigName').textContent = app.label;
+    document.getElementById('mPkg').textContent = app.pkg;
+    document.getElementById('mName').value = app.label;
+    document.getElementById('appModal').classList.add('open');
+    document.getElementById('mInstallBtn').focus();
+  }
+
+  function closeModal() {
+    document.getElementById('appModal').classList.remove('open');
+  }
+
+  function installSelectedApp() {
+    if (!selectedApp || !window.AndroidTV) return;
+    const label = document.getElementById('mName').value.trim() || selectedApp.label;
+    showToast('Собираю APK для ' + label + '...');
+    closeModal();
+    setTimeout(() => {
+      const res = JSON.parse(window.AndroidTV.buildAndInstallPackage(selectedApp.pkg, label));
+      if (!res.ok) showToast('Ошибка: ' + (res.error || 'не удалось собрать'));
+    }, 60);
+  }
+
+  function pickPreset(url, name) {
+    document.getElementById('siteUrl').value = url;
+    document.getElementById('siteName').value = name;
+    loadSiteMeta();
+  }
+
+  function loadSiteMeta() {
+    if (!window.AndroidTV) return;
+    const url = document.getElementById('siteUrl').value.trim();
+    if (!url) return;
+    showToast('Загружаю название и иконку...');
+    setTimeout(() => {
+      const res = JSON.parse(window.AndroidTV.fetchSiteMeta(url));
+      if (res.ok) {
+        document.getElementById('siteUrl').value = res.url || url;
+        if (res.title) document.getElementById('siteName').value = res.title;
+        currentSiteIcon = res.icon || '';
+        document.getElementById('siteIcon').src = currentSiteIcon;
+        showToast('Данные сайта загружены');
+      } else {
+        showToast('Не удалось загрузить метаданные: ' + (res.error || ''));
+      }
+    }, 50);
+  }
+
+  function openPreview() {
+    const url = document.getElementById('siteUrl').value.trim();
+    if (!url || !window.AndroidTV) return;
+    if (!document.getElementById('siteName').value.trim()) loadSiteMeta();
+    document.getElementById('pvTitle').textContent = document.getElementById('siteName').value.trim() || 'Предпросмотр сайта';
+    document.getElementById('pvUrl').textContent = url;
+    document.getElementById('previewBar').classList.add('open');
+    window.AndroidTV.openPreview(url);
+  }
+
+  function closePreview() {
+    document.getElementById('previewBar').classList.remove('open');
+    if (window.AndroidTV) window.AndroidTV.closePreview();
+  }
+  window.onPreviewClosed = () => document.getElementById('previewBar').classList.remove('open');
+
+  function installCurrentSite() {
+    if (!window.AndroidTV) return;
+    const url = document.getElementById('siteUrl').value.trim();
+    const name = document.getElementById('siteName').value.trim() || url;
+    if (!url) { showToast('Введите адрес сайта'); return; }
+    closePreview();
+    showToast('Собираю APK для ' + name + '...');
+    setTimeout(() => {
+      const res = JSON.parse(window.AndroidTV.buildAndInstallUrl(url, name, currentSiteIcon));
+      if (!res.ok) showToast('Ошибка: ' + (res.error || 'не удалось собрать'));
+    }, 60);
+  }
+
+  window.addEventListener('DOMContentLoaded', loadApps);
+</script>
+</body>
+</html>
