@@ -186,10 +186,12 @@
       <div class="row">
         <input id="siteUrl" type="url" placeholder="https://example.com" value="https://glovoapp.com">
       </div>
-      <div class="row" style="margin-bottom:22px">
+      <div class="row" style="margin-bottom:16px">
         <div style="font-size:14px;color:rgba(255,255,255,0.58);white-space:nowrap">Управление сайтом:</div>
         <button id="siteNavBtn" class="btn" style="flex:1;text-align:left" onclick="toggleSiteNavMode()">Стандартное (пульт)</button>
       </div>
+      <div style="font-size:13px;color:rgba(255,255,255,0.55);margin-bottom:10px">Разрешения сайта (включены по умолчанию):</div>
+      <div class="presets" id="sitePermsRow" style="margin-bottom:22px"></div>
       <div style="display:flex;gap:12px;justify-content:flex-end">
         <button class="btn" onclick="openPreview()">Посмотреть сайт</button>
         <button class="btn primary" onclick="installSite()">Установить в лаунчер</button>
@@ -215,6 +217,8 @@
     <div id="eNavRow" class="hidden" style="margin-top:16px">
       <label>Управление сайтом:</label>
       <button id="eNavBtn" class="btn" style="width:100%;text-align:left" onclick="toggleNavMode()"></button>
+      <label style="margin-top:14px">Разрешения сайта:</label>
+      <div class="presets" id="ePermsRow" style="margin-bottom:0"></div>
     </div>
     <div class="actions">
       <button id="eSaveBtn" class="btn primary" onclick="saveShortcut()">Сохранить и обновить</button>
@@ -327,9 +331,36 @@
     updateNavBtn();
   }
 
+  const PERM_DEFS = [
+    { k: 'popups', n: 'Всплывающие окна / Google' },
+    { k: 'mic',    n: 'Микрофон' },
+    { k: 'cam',    n: 'Камера' },
+    { k: 'geo',    n: 'Геолокация' }
+  ];
+  let sitePerms = { popups: true, mic: true, cam: true, geo: true };
+  let editPerms = { popups: true, mic: true, cam: true, geo: true };
+
+  function renderPerms(containerId, obj) {
+    const row = document.getElementById(containerId);
+    if (!row) return;
+    row.innerHTML = '';
+    PERM_DEFS.forEach(p => {
+      const b = document.createElement('button');
+      b.className = 'chip';
+      const on = obj[p.k] !== false;
+      b.style.background = on ? 'rgba(56,189,248,0.22)' : 'rgba(255,255,255,0.05)';
+      b.style.borderColor = on ? 'rgba(56,189,248,0.6)' : 'rgba(255,255,255,0.08)';
+      b.style.color = on ? '#e0f2fe' : 'rgba(255,255,255,0.45)';
+      b.textContent = (on ? '✓ ' : '✕ ') + p.n;
+      b.onclick = () => { obj[p.k] = !on; renderPerms(containerId, obj); };
+      row.appendChild(b);
+    });
+  }
+
   function openEdit(s) {
     editItem = s;
     editNavMode = s.navMode || 'focus';
+    editPerms = Object.assign({ popups: true, mic: true, cam: true, geo: true }, s.perms || {});
     document.getElementById('eIcon').src = s.icon || '';
     document.getElementById('eTitle').textContent = s.label;
     document.getElementById('eTarget').textContent = s.target || s.pkg;
@@ -337,7 +368,10 @@
     document.getElementById('eIconUrl').value = '';
     const isSite = s.type === 'url';
     document.getElementById('eNavRow').classList.toggle('hidden', !isSite);
-    if (isSite) updateNavBtn();
+    if (isSite) {
+      updateNavBtn();
+      renderPerms('ePermsRow', editPerms);
+    }
     document.getElementById('editModal').classList.add('open');
     document.getElementById('eSaveBtn').focus();
   }
@@ -361,11 +395,12 @@
     const iconUrl = document.getElementById('eIconUrl').value.trim();
     const item = editItem;
     const nav = editNavMode;
+    const permsStr = JSON.stringify(editPerms);
     closeEdit();
     showToast('Обновляю ярлык ' + name + '...');
     setTimeout(() => {
       const res = item.type === 'url'
-        ? JSON.parse(window.AndroidTV.buildAndInstallUrl(item.target, name, iconUrl, item.pkg, nav))
+        ? JSON.parse(window.AndroidTV.buildAndInstallUrl(item.target, name, iconUrl, item.pkg, nav, permsStr))
         : JSON.parse(window.AndroidTV.buildAndInstallPackage(item.target, name, iconUrl, item.pkg));
       if (!res.ok) showToast('Ошибка: ' + (res.error || ''));
     }, 60);
@@ -405,13 +440,16 @@
     closePreview();
     showToast('Загружаю данные сайта и собираю APK...');
     setTimeout(() => {
-      const res = JSON.parse(window.AndroidTV.buildAndInstallUrl(url, '', '', '', siteNavMode));
+      const res = JSON.parse(window.AndroidTV.buildAndInstallUrl(url, '', '', '', siteNavMode, JSON.stringify(sitePerms)));
       if (!res.ok) showToast('Ошибка: ' + (res.error || 'не удалось собрать'));
     }, 60);
   }
 
   window.onAppResume = () => { loadAllApps(); loadMyShortcuts(); };
-  window.addEventListener('DOMContentLoaded', loadAllApps);
+  window.addEventListener('DOMContentLoaded', () => {
+    renderPerms('sitePermsRow', sitePerms);
+    loadAllApps();
+  });
 </script>
 </body>
 </html>

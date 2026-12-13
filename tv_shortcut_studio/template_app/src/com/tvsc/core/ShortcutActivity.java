@@ -1,5 +1,6 @@
 package com.tvsc.core;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -7,13 +8,17 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Message;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.GeolocationPermissions;
+import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -26,11 +31,23 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 public class ShortcutActivity extends Activity {
+    // Firefox desktop UA avoids Google's "browser or app may not be secure" WebView block
+    private static final String DESKTOP_UA =
+            "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0";
+
+    private FrameLayout root;
     private WebView webView;
+    private WebView popupWebView;
     private boolean cursorMode = false;
     private boolean siteMode = false;
+    private boolean allowPopups = true;
+    private boolean allowMic = true;
+    private boolean allowCam = true;
+    private boolean allowGeo = true;
     private float curX = 640f, curY = 360f;
     private CursorOverlay cursorOverlay;
 
@@ -64,6 +81,40 @@ public class ShortcutActivity extends Activity {
         }
     }
 
+    private void configureWebView(WebView wv) {
+        wv.setBackgroundColor(Color.BLACK);
+        WebSettings ws = wv.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setDatabaseEnabled(true);
+        ws.setGeolocationEnabled(allowGeo);
+        ws.setMediaPlaybackRequiresUserGesture(false);
+        ws.setUseWideViewPort(true);
+        ws.setLoadWithOverviewMode(true);
+        ws.setBuiltInZoomControls(false);
+        ws.setSupportZoom(false);
+        ws.setJavaScriptCanOpenWindowsAutomatically(allowPopups);
+        ws.setSupportMultipleWindows(allowPopups);
+        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        ws.setUserAgentString(DESKTOP_UA);
+
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(wv, true);
+    }
+
+    private void closePopup() {
+        if (popupWebView != null) {
+            root.removeView(popupWebView);
+            popupWebView.destroy();
+            popupWebView = null;
+        }
+    }
+
+    private WebView activeWebView() {
+        return popupWebView != null ? popupWebView : webView;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -80,6 +131,13 @@ public class ShortcutActivity extends Activity {
             type = obj.optString("type", "url");
             target = obj.optString("target", target);
             navMode = obj.optString("navMode", "focus");
+            JSONObject perms = obj.optJSONObject("perms");
+            if (perms != null) {
+                allowPopups = perms.optBoolean("popups", true);
+                allowMic = perms.optBoolean("mic", true);
+                allowCam = perms.optBoolean("cam", true);
+                allowGeo = perms.optBoolean("geo", true);
+            }
         } catch (Exception e) {
             Toast.makeText(this, "Ошибка конфига: " + e.getMessage(), Toast.LENGTH_LONG).show();
             finish();
@@ -103,29 +161,31 @@ public class ShortcutActivity extends Activity {
         cursorMode = "cursor".equals(navMode);
         siteMode = "site".equals(navMode);
 
+        // Request Android runtime permissions for enabled site features
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            List<String> req = new ArrayList<>();
+            if (allowMic && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                req.add(Manifest.permission.RECORD_AUDIO);
+            }
+            if (allowCam && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                req.add(Manifest.permission.CAMERA);
+            }
+            if (allowGeo && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                req.add(Manifest.permission.ACCESS_FINE_LOCATION);
+            }
+            if (!req.isEmpty()) {
+                requestPermissions(req.toArray(new String[0]), 101);
+            }
+        }
+
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
 
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.BLACK);
-        WebSettings ws = webView.getSettings();
-        ws.setJavaScriptEnabled(true);
-        ws.setDomStorageEnabled(true);
-        ws.setDatabaseEnabled(true);
-        ws.setMediaPlaybackRequiresUserGesture(false);
-        ws.setUseWideViewPort(true);
-        ws.setLoadWithOverviewMode(true);
-        ws.setBuiltInZoomControls(false);
-        ws.setSupportZoom(false);
-        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        ws.setUserAgentString(
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
-
-        CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
+        configureWebView(webView);
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -137,7 +197,56 @@ public class ShortcutActivity extends Activity {
                 }
             }
         });
-        webView.setWebChromeClient(new WebChromeClient());
+
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(() -> {
+                    List<String> grant = new ArrayList<>();
+                    for (String r : request.getResources()) {
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && allowMic) grant.add(r);
+                        else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && allowCam) grant.add(r);
+                        else if (PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID.equals(r)) grant.add(r);
+                    }
+                    if (!grant.isEmpty()) request.grant(grant.toArray(new String[0]));
+                    else request.deny();
+                });
+            }
+
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                callback.invoke(origin, allowGeo, false);
+            }
+
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+                if (!allowPopups) return false;
+                closePopup();
+                popupWebView = new WebView(ShortcutActivity.this);
+                configureWebView(popupWebView);
+                popupWebView.setWebViewClient(new WebViewClient());
+                popupWebView.setWebChromeClient(new WebChromeClient() {
+                    @Override
+                    public void onCloseWindow(WebView window) {
+                        runOnUiThread(() -> closePopup());
+                    }
+                });
+                int idx = cursorOverlay != null ? root.indexOfChild(cursorOverlay) : root.getChildCount();
+                root.addView(popupWebView, idx, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                popupWebView.requestFocus();
+                WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                transport.setWebView(popupWebView);
+                resultMsg.sendToTarget();
+                return true;
+            }
+
+            @Override
+            public void onCloseWindow(WebView window) {
+                runOnUiThread(() -> closePopup());
+            }
+        });
+
         root.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -153,7 +262,8 @@ public class ShortcutActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (siteMode && webView != null && event.getAction() == KeyEvent.ACTION_DOWN) {
+        WebView targetWv = activeWebView();
+        if (siteMode && targetWv != null && event.getAction() == KeyEvent.ACTION_DOWN) {
             int code = event.getKeyCode();
             String jsKey = null;
             int jsCode = 0;
@@ -163,17 +273,17 @@ public class ShortcutActivity extends Activity {
             else if (code == KeyEvent.KEYCODE_DPAD_DOWN) { jsKey = "ArrowDown"; jsCode = 40; }
             else if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) { jsKey = "Enter"; jsCode = 13; }
             if (jsKey != null) {
-                webView.evaluateJavascript(
+                targetWv.evaluateJavascript(
                         "(function(){var e=new KeyboardEvent('keydown',{key:'" + jsKey + "',code:'" + jsKey + "',keyCode:" + jsCode + ",which:" + jsCode + ",bubbles:true,cancelable:true});(document.activeElement||document).dispatchEvent(e);})();",
                         null);
                 return true;
             }
         }
-        if (cursorMode && webView != null && event.getAction() == KeyEvent.ACTION_DOWN) {
+        if (cursorMode && targetWv != null && event.getAction() == KeyEvent.ACTION_DOWN) {
             int code = event.getKeyCode();
             float step = 36f;
-            int w = Math.max(1, webView.getWidth());
-            int h = Math.max(1, webView.getHeight());
+            int w = Math.max(1, targetWv.getWidth());
+            int h = Math.max(1, targetWv.getHeight());
             if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
                 curX = Math.max(0, curX - step);
                 cursorOverlay.invalidate();
@@ -183,12 +293,12 @@ public class ShortcutActivity extends Activity {
                 cursorOverlay.invalidate();
                 return true;
             } else if (code == KeyEvent.KEYCODE_DPAD_UP) {
-                if (curY <= 60) webView.scrollBy(0, -140);
+                if (curY <= 60) targetWv.scrollBy(0, -140);
                 curY = Math.max(0, curY - step);
                 cursorOverlay.invalidate();
                 return true;
             } else if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                if (curY >= h - 80) webView.scrollBy(0, 140);
+                if (curY >= h - 80) targetWv.scrollBy(0, 140);
                 curY = Math.min(h - 10, curY + step);
                 cursorOverlay.invalidate();
                 return true;
@@ -196,8 +306,8 @@ public class ShortcutActivity extends Activity {
                 long t = SystemClock.uptimeMillis();
                 MotionEvent down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, curX, curY, 0);
                 MotionEvent up = MotionEvent.obtain(t, t + 40, MotionEvent.ACTION_UP, curX, curY, 0);
-                webView.dispatchTouchEvent(down);
-                webView.dispatchTouchEvent(up);
+                targetWv.dispatchTouchEvent(down);
+                targetWv.dispatchTouchEvent(up);
                 down.recycle();
                 up.recycle();
                 return true;
@@ -208,9 +318,16 @@ public class ShortcutActivity extends Activity {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (webView != null && keyCode == KeyEvent.KEYCODE_BACK && webView.canGoBack()) {
-            webView.goBack();
-            return true;
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (popupWebView != null) {
+                if (popupWebView.canGoBack()) popupWebView.goBack();
+                else closePopup();
+                return true;
+            }
+            if (webView != null && webView.canGoBack()) {
+                webView.goBack();
+                return true;
+            }
         }
         return super.onKeyDown(keyCode, event);
     }

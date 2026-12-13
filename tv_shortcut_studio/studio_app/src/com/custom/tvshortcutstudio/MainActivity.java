@@ -563,6 +563,7 @@ public class MainActivity extends Activity {
                     String type = "url";
                     String target = "";
                     String navMode = "focus";
+                    JSONObject permsObj = null;
                     try (ZipFile zf = new ZipFile(ai.sourceDir)) {
                         ZipEntry ze = zf.getEntry("assets/shortcut.json");
                         if (ze != null) {
@@ -575,6 +576,7 @@ public class MainActivity extends Activity {
                                 type = cfg.optString("type", "url");
                                 target = cfg.optString("target", "");
                                 navMode = cfg.optString("navMode", "focus");
+                                permsObj = cfg.optJSONObject("perms");
                             }
                         }
                     } catch (Exception ignored) {}
@@ -591,6 +593,7 @@ public class MainActivity extends Activity {
                     o.put("type", type);
                     o.put("target", target);
                     o.put("navMode", navMode);
+                    if (permsObj != null) o.put("perms", permsObj);
                     o.put("icon", iconB64);
                     items.add(o);
                 }
@@ -682,7 +685,7 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String buildAndInstallUrl(String rawUrl, String customLabel, String customIconUrl, String existingShortcutPkg, String navMode) {
+        public String buildAndInstallUrl(String rawUrl, String customLabel, String customIconUrl, String existingShortcutPkg, String navMode, String permsJson) {
             try {
                 SiteMeta meta = resolveSiteMeta(rawUrl);
                 String label = (customLabel != null && !customLabel.trim().isEmpty())
@@ -697,6 +700,11 @@ public class MainActivity extends Activity {
                 cfg.put("target", meta.url);
                 String safeNav = ("cursor".equals(navMode) || "site".equals(navMode)) ? navMode : "focus";
                 cfg.put("navMode", safeNav);
+                try {
+                    if (permsJson != null && !permsJson.trim().isEmpty()) {
+                        cfg.put("perms", new JSONObject(permsJson));
+                    }
+                } catch (Exception ignored) {}
 
                 File outDir = new File(getCacheDir(), "apks");
                 outDir.mkdirs();
