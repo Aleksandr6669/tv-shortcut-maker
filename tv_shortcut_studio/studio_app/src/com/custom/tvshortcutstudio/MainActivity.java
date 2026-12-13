@@ -597,7 +597,8 @@ public class MainActivity extends Activity {
                 JSONObject cfg = new JSONObject();
                 cfg.put("type", "url");
                 cfg.put("target", meta.url);
-                cfg.put("navMode", "cursor".equals(navMode) ? "cursor" : "focus");
+                String safeNav = ("cursor".equals(navMode) || "site".equals(navMode)) ? navMode : "focus";
+                cfg.put("navMode", safeNav);
 
                 File outDir = new File(getCacheDir(), "apks");
                 outDir.mkdirs();

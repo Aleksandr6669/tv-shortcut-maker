@@ -298,7 +298,9 @@
           '<div class="name">' + escapeHtml(s.label) + '</div>' +
           '<div class="sub">' + escapeHtml(s.target || s.pkg) + '</div>' +
           '<span class="badge ' + (s.type === 'url' ? 'site' : 'ok') + '">' +
-            (s.type === 'url' ? (s.navMode === 'cursor' ? 'Сайт · Курсор' : 'Сайт · Пульт') : 'Приложение') +
+            (s.type === 'url'
+              ? (s.navMode === 'cursor' ? 'Сайт · Курсор' : (s.navMode === 'site' ? 'Сайт · Своё' : 'Сайт · Стандарт'))
+              : 'Приложение') +
           '</span>' +
         '</div>';
       el.onclick = () => openEdit(s);
@@ -308,12 +310,16 @@
   }
 
   function updateNavBtn() {
-    document.getElementById('eNavBtn').textContent = editNavMode === 'cursor'
-      ? 'Виртуальная мышь (курсор стрелками)'
-      : 'Стандартное (управление пультом)';
+    const labels = {
+      focus: 'Стандартное (пульт)',
+      site: 'Управление сайта (без выделения)',
+      cursor: 'Виртуальный курсор'
+    };
+    document.getElementById('eNavBtn').textContent = labels[editNavMode] || labels.focus;
   }
   function toggleNavMode() {
-    editNavMode = editNavMode === 'cursor' ? 'focus' : 'cursor';
+    const order = ['focus', 'site', 'cursor'];
+    editNavMode = order[(order.indexOf(editNavMode) + 1) % order.length];
     updateNavBtn();
   }
 

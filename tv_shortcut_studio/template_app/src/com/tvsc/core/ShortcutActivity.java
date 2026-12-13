@@ -30,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 public class ShortcutActivity extends Activity {
     private WebView webView;
     private boolean cursorMode = false;
+    private boolean siteMode = false;
     private float curX = 640f, curY = 360f;
     private CursorOverlay cursorOverlay;
 
@@ -100,6 +101,7 @@ public class ShortcutActivity extends Activity {
         }
 
         cursorMode = "cursor".equals(navMode);
+        siteMode = "site".equals(navMode);
 
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_FULLSCREEN
@@ -125,7 +127,16 @@ public class ShortcutActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
 
-        webView.setWebViewClient(new WebViewClient());
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (siteMode) {
+                    view.evaluateJavascript(
+                            "(function(){var s=document.createElement('style');s.textContent='*:focus{outline:none!important;box-shadow:none!important;}';document.head&&document.head.appendChild(s);})();",
+                            null);
+                }
+            }
+        });
         webView.setWebChromeClient(new WebChromeClient());
         root.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -142,6 +153,22 @@ public class ShortcutActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (siteMode && webView != null && event.getAction() == KeyEvent.ACTION_DOWN) {
+            int code = event.getKeyCode();
+            String jsKey = null;
+            int jsCode = 0;
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT) { jsKey = "ArrowLeft"; jsCode = 37; }
+            else if (code == KeyEvent.KEYCODE_DPAD_UP) { jsKey = "ArrowUp"; jsCode = 38; }
+            else if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { jsKey = "ArrowRight"; jsCode = 39; }
+            else if (code == KeyEvent.KEYCODE_DPAD_DOWN) { jsKey = "ArrowDown"; jsCode = 40; }
+            else if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) { jsKey = "Enter"; jsCode = 13; }
+            if (jsKey != null) {
+                webView.evaluateJavascript(
+                        "(function(){var e=new KeyboardEvent('keydown',{key:'" + jsKey + "',code:'" + jsKey + "',keyCode:" + jsCode + ",which:" + jsCode + ",bubbles:true,cancelable:true});(document.activeElement||document).dispatchEvent(e);})();",
+                        null);
+                return true;
+            }
+        }
         if (cursorMode && webView != null && event.getAction() == KeyEvent.ACTION_DOWN) {
             int code = event.getKeyCode();
             float step = 36f;
