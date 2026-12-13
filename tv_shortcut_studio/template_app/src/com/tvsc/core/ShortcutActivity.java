@@ -316,19 +316,34 @@ public class ShortcutActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
 
+    private long lastBackMs = 0;
+
     @Override
-    public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (popupWebView != null) {
-                if (popupWebView.canGoBack()) popupWebView.goBack();
-                else closePopup();
-                return true;
+    public void onBackPressed() {
+        if (popupWebView != null) {
+            if (popupWebView.canGoBack()) {
+                popupWebView.goBack();
+            } else {
+                closePopup();
             }
-            if (webView != null && webView.canGoBack()) {
-                webView.goBack();
-                return true;
-            }
+            return;
         }
-        return super.onKeyDown(keyCode, event);
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+            return;
+        }
+        // At root page (or SPA modal): notify page with Escape and require double-BACK within 2s to exit
+        if (webView != null) {
+            webView.evaluateJavascript(
+                    "(function(){var e=new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,which:27,bubbles:true,cancelable:true});(document.activeElement||document).dispatchEvent(e);})();",
+                    null);
+        }
+        long now = SystemClock.uptimeMillis();
+        if (now - lastBackMs < 2000) {
+            super.onBackPressed();
+        } else {
+            lastBackMs = now;
+            Toast.makeText(this, "Нажмите «Назад» ещё раз для выхода", Toast.LENGTH_SHORT).show();
+        }
     }
 }
