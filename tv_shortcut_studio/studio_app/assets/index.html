@@ -209,9 +209,6 @@
     <label for="eIconUrl">Ссылка на новую иконку PNG/JPG (необязательно):</label>
     <input id="eIconUrl" type="url" placeholder="https://.../icon.png" style="width:100%">
     <div class="actions">
-      <button class="btn danger" onclick="deleteShortcut()">Удалить</button>
-      <button class="btn" onclick="openShortcut()">Открыть</button>
-      <button class="btn" onclick="closeEdit()">Отмена</button>
       <button id="eSaveBtn" class="btn primary" onclick="saveShortcut()">Сохранить и обновить</button>
     </div>
   </div>
@@ -243,6 +240,7 @@
     document.getElementById('viewApps').classList.toggle('hidden', tab !== 'apps');
     document.getElementById('viewMine').classList.toggle('hidden', tab !== 'mine');
     document.getElementById('viewSites').classList.toggle('hidden', tab !== 'sites');
+    if (tab === 'apps') loadAllApps();
     if (tab === 'mine') loadMyShortcuts();
   }
 
@@ -272,7 +270,7 @@
         }, 60);
       };
       grid.appendChild(el);
-      if (idx === 0) setTimeout(() => el.focus(), 100);
+      if (idx === 0 && curTab === 'apps') setTimeout(() => el.focus(), 100);
     });
   }
 
@@ -315,14 +313,19 @@
     document.getElementById('eSaveBtn').focus();
   }
 
-  function closeEdit() { document.getElementById('editModal').classList.remove('open'); }
-  function openShortcut() { if (editItem && window.AndroidTV) window.AndroidTV.openApp(editItem.pkg); }
-  function deleteShortcut() {
-    if (!editItem || !window.AndroidTV) return;
-    const pkg = editItem.pkg;
-    closeEdit();
-    window.AndroidTV.uninstallApp(pkg);
+  function closeEdit() {
+    document.getElementById('editModal').classList.remove('open');
+    editItem = null;
   }
+
+  window.onTvBack = () => {
+    if (document.getElementById('editModal').classList.contains('open')) {
+      closeEdit();
+      return true;
+    }
+    return false;
+  };
+
   function saveShortcut() {
     if (!editItem || !window.AndroidTV) return;
     const name = document.getElementById('eName').value.trim() || editItem.label;
@@ -365,7 +368,7 @@
     }, 60);
   }
 
-  window.onAppResume = () => { if (curTab === 'mine') loadMyShortcuts(); };
+  window.onAppResume = () => { loadAllApps(); loadMyShortcuts(); };
   window.addEventListener('DOMContentLoaded', loadAllApps);
 </script>
 </body>

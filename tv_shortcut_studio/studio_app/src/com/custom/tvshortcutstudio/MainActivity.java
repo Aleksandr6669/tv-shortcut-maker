@@ -118,13 +118,21 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK && previewOpen) {
-            runOnUiThread(() -> {
-                if (previewWebView.canGoBack()) {
-                    previewWebView.goBack();
-                } else {
-                    closePreviewInternal();
-                    uiWebView.evaluateJavascript("window.onPreviewClosed && window.onPreviewClosed()", null);
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (previewOpen) {
+                runOnUiThread(() -> {
+                    if (previewWebView.canGoBack()) {
+                        previewWebView.goBack();
+                    } else {
+                        closePreviewInternal();
+                        uiWebView.evaluateJavascript("window.onPreviewClosed && window.onPreviewClosed()", null);
+                    }
+                });
+                return true;
+            }
+            uiWebView.evaluateJavascript("(window.onTvBack && window.onTvBack()) ? '1' : '0'", val -> {
+                if (!"\"1\"".equals(val) && !"1".equals(val)) {
+                    finish();
                 }
             });
             return true;
@@ -381,6 +389,26 @@ public class MainActivity extends Activity {
                 lbIntent.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
                 for (ResolveInfo ri : pm.queryIntentActivities(lbIntent, 0)) {
                     leanbackPkgs.add(ri.activityInfo.packageName);
+                }
+                // Also mark any app that already has our generated com.tvsc.* shortcut as in-launcher
+                for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
+                    if (!ai.packageName.startsWith("com.tvsc.")) continue;
+                    try (ZipFile zf = new ZipFile(ai.sourceDir)) {
+                        ZipEntry ze = zf.getEntry("assets/shortcut.json");
+                        if (ze != null) {
+                            try (InputStream is = zf.getInputStream(ze)) {
+                                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                                byte[] buf = new byte[1024];
+                                int n;
+                                while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                                JSONObject cfg = new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+                                if ("package".equals(cfg.optString("type"))) {
+                                    String t = cfg.optString("target", "");
+                                    if (!t.isEmpty()) leanbackPkgs.add(t);
+                                }
+                            }
+                        }
+                    } catch (Exception ignored) {}
                 }
 
                 Intent mainIntent = new Intent(Intent.ACTION_MAIN);
