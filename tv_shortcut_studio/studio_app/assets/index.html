@@ -77,28 +77,44 @@
 
   .empty { text-align: center; padding: 72px 24px; color: rgba(255,255,255,0.5); font-size: 17px; }
 
+  .two-col {
+    display: grid; grid-template-columns: 1.35fr 0.85fr; gap: 20px;
+    max-width: 1120px; margin: 12px auto 0; align-items: start;
+  }
   .panel {
-    max-width: 780px; margin: 24px auto 0;
     background: rgba(255,255,255,0.045);
     border: 1px solid rgba(255,255,255,0.09);
-    border-radius: 24px; padding: 30px 32px;
+    border-radius: 22px; padding: 24px 26px;
   }
-  .presets { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+  .panel-title { font-size: 16px; font-weight: 700; margin-bottom: 14px; color: #f4f7fb; }
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .perm-list { display: flex; flex-direction: column; gap: 10px; }
+  .perm-item {
+    display: flex; align-items: center; justify-content: space-between;
+    background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.65);
+    border: 2px solid rgba(255,255,255,0.08); border-radius: 14px;
+    padding: 12px 16px; font-size: 15px; font-weight: 600; cursor: pointer;
+    text-align: left; width: 100%;
+  }
+  .perm-item.on {
+    background: rgba(56,189,248,0.16); color: #e0f2fe;
+    border-color: rgba(56,189,248,0.45);
+  }
   .chip {
     background: rgba(255,255,255,0.07); color: #e2e8f0;
     border: 2px solid rgba(255,255,255,0.08); border-radius: 999px;
-    padding: 8px 18px; font-size: 14px; font-weight: 600; cursor: pointer;
+    padding: 7px 16px; font-size: 14px; font-weight: 600; cursor: pointer;
   }
-  .row { display: flex; gap: 12px; margin-bottom: 20px; align-items: center; }
+  .row { display: flex; gap: 12px; margin-bottom: 16px; align-items: center; }
   input {
     flex: 1; background: rgba(0,0,0,0.4); color: #fff;
     border: 2px solid rgba(255,255,255,0.13); border-radius: 14px;
-    padding: 14px 16px; font-size: 17px;
+    padding: 12px 15px; font-size: 16px;
   }
   .btn {
     background: rgba(255,255,255,0.1); color: #fff;
     border: 2px solid transparent; border-radius: 14px;
-    padding: 13px 22px; font-size: 15px; font-weight: 600; cursor: pointer;
+    padding: 12px 20px; font-size: 15px; font-weight: 600; cursor: pointer;
   }
   .btn.primary { background: linear-gradient(135deg, #38bdf8, #818cf8); color: #070a10; }
   .btn.danger { background: rgba(239,68,68,0.2); color: #fca5a5; }
@@ -109,15 +125,17 @@
   }
   .modal-bg.open { display: flex; }
   .modal {
-    width: 560px; background: #121826;
+    width: 820px; max-width: 92vw; background: #121826;
     border: 1px solid rgba(255,255,255,0.12);
-    border-radius: 24px; padding: 28px 30px;
+    border-radius: 24px; padding: 24px 28px;
     box-shadow: 0 24px 64px rgba(0,0,0,0.65);
   }
-  .modal-head { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
-  .modal-head img { width: 64px; height: 64px; border-radius: 16px; background: rgba(255,255,255,0.06); }
-  .modal label { display: block; font-size: 13px; color: rgba(255,255,255,0.55); margin: 14px 0 6px; }
-  .modal .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 24px; flex-wrap: wrap; }
+  .modal-cols { display: grid; grid-template-columns: 1.25fr 0.85fr; gap: 22px; align-items: start; }
+  .modal-cols.single { grid-template-columns: 1fr; }
+  .modal-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+  .modal-head img { width: 58px; height: 58px; border-radius: 14px; background: rgba(255,255,255,0.06); }
+  .modal label { display: block; font-size: 13px; color: rgba(255,255,255,0.55); margin: 12px 0 6px; }
+  .modal .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
 
   #previewBar {
     position: fixed; top: 0; left: 0; right: 0; height: 108px;
@@ -172,29 +190,32 @@
   </div>
 
   <div id="viewSites" class="hidden">
-    <div class="panel">
-      <div style="font-size:14px;color:rgba(255,255,255,0.58);margin-bottom:14px">
-        Введите адрес сайта (название и иконка подтянутся автоматически, включая PWA):
+    <div class="two-col">
+      <div class="panel">
+        <div class="panel-title">Новый сайт на главный экран</div>
+        <div class="presets">
+          <button class="chip" onclick="pickSite('https://glovoapp.com')">Glovo</button>
+          <button class="chip" onclick="pickSite('https://music.youtube.com')">YouTube Music</button>
+          <button class="chip" onclick="pickSite('https://web.telegram.org')">Telegram</button>
+          <button class="chip" onclick="pickSite('https://rozetka.com.ua')">Rozetka</button>
+          <button class="chip" onclick="pickSite('https://megogo.net')">MEGOGO</button>
+        </div>
+        <div class="row">
+          <input id="siteUrl" type="url" placeholder="https://example.com" value="https://glovoapp.com">
+        </div>
+        <div class="row" style="margin-bottom:20px">
+          <div style="font-size:14px;color:rgba(255,255,255,0.58);white-space:nowrap">Управление:</div>
+          <button id="siteNavBtn" class="btn" style="flex:1;text-align:left" onclick="toggleSiteNavMode()">Стандартное (пульт)</button>
+        </div>
+        <div style="display:flex;gap:12px;justify-content:flex-end">
+          <button class="btn" onclick="openPreview()">Посмотреть сайт</button>
+          <button class="btn primary" onclick="installSite()">Установить в лаунчер</button>
+        </div>
       </div>
-      <div class="presets">
-        <button class="chip" onclick="pickSite('https://glovoapp.com')">Glovo</button>
-        <button class="chip" onclick="pickSite('https://music.youtube.com')">YouTube Music</button>
-        <button class="chip" onclick="pickSite('https://web.telegram.org')">Telegram</button>
-        <button class="chip" onclick="pickSite('https://rozetka.com.ua')">Rozetka</button>
-        <button class="chip" onclick="pickSite('https://megogo.net')">MEGOGO</button>
-      </div>
-      <div class="row">
-        <input id="siteUrl" type="url" placeholder="https://example.com" value="https://glovoapp.com">
-      </div>
-      <div class="row" style="margin-bottom:16px">
-        <div style="font-size:14px;color:rgba(255,255,255,0.58);white-space:nowrap">Управление сайтом:</div>
-        <button id="siteNavBtn" class="btn" style="flex:1;text-align:left" onclick="toggleSiteNavMode()">Стандартное (пульт)</button>
-      </div>
-      <div style="font-size:13px;color:rgba(255,255,255,0.55);margin-bottom:10px">Разрешения сайта (включены по умолчанию):</div>
-      <div class="presets" id="sitePermsRow" style="margin-bottom:22px"></div>
-      <div style="display:flex;gap:12px;justify-content:flex-end">
-        <button class="btn" onclick="openPreview()">Посмотреть сайт</button>
-        <button class="btn primary" onclick="installSite()">Установить в лаунчер</button>
+
+      <div class="panel">
+        <div class="panel-title">Разрешения сайта</div>
+        <div class="perm-list" id="sitePermsRow"></div>
       </div>
     </div>
   </div>
@@ -210,15 +231,21 @@
         <div style="font-size:12px;color:rgba(255,255,255,0.45)" id="eTarget"></div>
       </div>
     </div>
-    <label for="eName">Название ярлыка:</label>
-    <input id="eName" type="text" style="width:100%">
-    <label for="eIconUrl">Ссылка на новую иконку PNG/JPG (необязательно):</label>
-    <input id="eIconUrl" type="url" placeholder="https://.../icon.png" style="width:100%">
-    <div id="eNavRow" class="hidden" style="margin-top:16px">
-      <label>Управление сайтом:</label>
-      <button id="eNavBtn" class="btn" style="width:100%;text-align:left" onclick="toggleNavMode()"></button>
-      <label style="margin-top:14px">Разрешения сайта:</label>
-      <div class="presets" id="ePermsRow" style="margin-bottom:0"></div>
+    <div id="eCols" class="modal-cols">
+      <div>
+        <label for="eName" style="margin-top:0">Название ярлыка:</label>
+        <input id="eName" type="text" style="width:100%">
+        <label for="eIconUrl">Ссылка на новую иконку PNG/JPG (необязательно):</label>
+        <input id="eIconUrl" type="url" placeholder="https://.../icon.png" style="width:100%">
+        <div id="eNavRow" class="hidden">
+          <label>Управление сайтом:</label>
+          <button id="eNavBtn" class="btn" style="width:100%;text-align:left" onclick="toggleNavMode()"></button>
+        </div>
+      </div>
+      <div id="ePermsCol" class="hidden">
+        <label style="margin-top:0">Разрешения сайта:</label>
+        <div class="perm-list" id="ePermsRow"></div>
+      </div>
     </div>
     <div class="actions">
       <button id="eSaveBtn" class="btn primary" onclick="saveShortcut()">Сохранить и обновить</button>
@@ -346,12 +373,9 @@
     row.innerHTML = '';
     PERM_DEFS.forEach(p => {
       const b = document.createElement('button');
-      b.className = 'chip';
       const on = obj[p.k] !== false;
-      b.style.background = on ? 'rgba(56,189,248,0.22)' : 'rgba(255,255,255,0.05)';
-      b.style.borderColor = on ? 'rgba(56,189,248,0.6)' : 'rgba(255,255,255,0.08)';
-      b.style.color = on ? '#e0f2fe' : 'rgba(255,255,255,0.45)';
-      b.textContent = (on ? '✓ ' : '✕ ') + p.n;
+      b.className = 'perm-item' + (on ? ' on' : '');
+      b.innerHTML = '<span>' + p.n + '</span><span>' + (on ? 'Вкл' : 'Выкл') + '</span>';
       b.onclick = () => { obj[p.k] = !on; renderPerms(containerId, obj); };
       row.appendChild(b);
     });
@@ -368,6 +392,8 @@
     document.getElementById('eIconUrl').value = '';
     const isSite = s.type === 'url';
     document.getElementById('eNavRow').classList.toggle('hidden', !isSite);
+    document.getElementById('ePermsCol').classList.toggle('hidden', !isSite);
+    document.getElementById('eCols').classList.toggle('single', !isSite);
     if (isSite) {
       updateNavBtn();
       renderPerms('ePermsRow', editPerms);
