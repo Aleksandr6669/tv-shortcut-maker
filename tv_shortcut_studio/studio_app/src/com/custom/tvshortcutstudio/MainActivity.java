@@ -1,8 +1,12 @@
 package com.custom.tvshortcutstudio;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
@@ -106,6 +110,40 @@ public class MainActivity extends Activity {
 
         setContentView(rootLayout);
         uiWebView.loadUrl("file:///android_asset/index.html");
+
+        IntentFilter pkgFilter = new IntentFilter();
+        pkgFilter.addAction(Intent.ACTION_PACKAGE_ADDED);
+        pkgFilter.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        pkgFilter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        pkgFilter.addDataScheme("package");
+        registerReceiver(pkgReceiver, pkgFilter);
+    }
+
+    private final BroadcastReceiver pkgReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            runOnUiThread(() -> {
+                if (uiWebView != null) {
+                    uiWebView.evaluateJavascript("window.onAppResume && window.onAppResume()", null);
+                }
+            });
+        }
+    };
+
+    private int nextVersionCode(String pkg) {
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(pkg, 0);
+            long cur = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+            return (int) Math.max(1, cur + 1);
+        } catch (Exception e) {
+            return 1;
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        try { unregisterReceiver(pkgReceiver); } catch (Exception ignored) {}
+        super.onDestroy();
     }
 
     @Override
@@ -631,7 +669,7 @@ public class MainActivity extends Activity {
                         getAssets().open("shortcut_template.apk"),
                         getAssets().open("signing.pk8"),
                         getAssets().open("signing.der"),
-                        newPkg, label, cfg.toString(),
+                        newPkg, label, nextVersionCode(newPkg), cfg.toString(),
                         bitmapToPng(makeIcon512(fg, label)),
                         bitmapToPng(makeBanner640(fg, label)),
                         outApk
@@ -668,7 +706,7 @@ public class MainActivity extends Activity {
                         getAssets().open("shortcut_template.apk"),
                         getAssets().open("signing.pk8"),
                         getAssets().open("signing.der"),
-                        newPkg, label, cfg.toString(),
+                        newPkg, label, nextVersionCode(newPkg), cfg.toString(),
                         bitmapToPng(makeIcon512(fg, label)),
                         bitmapToPng(makeBanner640(fg, label)),
                         outApk

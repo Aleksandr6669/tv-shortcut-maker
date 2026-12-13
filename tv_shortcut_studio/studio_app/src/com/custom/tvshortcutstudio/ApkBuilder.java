@@ -33,6 +33,7 @@ public class ApkBuilder {
             InputStream certDerStream,
             String newPackageName,
             String newAppLabel,
+            int versionCode,
             String shortcutJson,
             byte[] iconPng,
             byte[] bannerPng,
@@ -50,13 +51,15 @@ public class ApkBuilder {
             }
         }
 
-        // 2. Patch AndroidManifest.xml (UTF-16LE AXML string pool)
+        // 2. Patch AndroidManifest.xml (UTF-16LE AXML string pool + versionCode)
         byte[] origManifest = entries.get("AndroidManifest.xml");
         if (origManifest == null) throw new IllegalStateException("Missing AndroidManifest.xml in template");
         Map<String, String> replacements = new LinkedHashMap<>();
         replacements.put("com.tvsc.template00000", newPackageName);
         replacements.put("TVSHORTCUT_LABEL_PLACEHOLDER", newAppLabel);
-        entries.put("AndroidManifest.xml", patchAxmlStrings(origManifest, replacements));
+        byte[] patchedManifest = patchAxmlStrings(origManifest, replacements);
+        patchInt32LE(patchedManifest, 135792468, Math.max(1, versionCode));
+        entries.put("AndroidManifest.xml", patchedManifest);
 
         // 3. Replace shortcut.json, icon, and banner
         entries.put("assets/shortcut.json", shortcutJson.getBytes(StandardCharsets.UTF_8));
@@ -128,6 +131,25 @@ public class ApkBuilder {
 
     private static String b64(byte[] data) {
         return Base64.getEncoder().encodeToString(data);
+    }
+
+    private static void patchInt32LE(byte[] data, int target, int replacement) {
+        byte t0 = (byte) (target & 0xFF);
+        byte t1 = (byte) ((target >> 8) & 0xFF);
+        byte t2 = (byte) ((target >> 16) & 0xFF);
+        byte t3 = (byte) ((target >> 24) & 0xFF);
+        byte r0 = (byte) (replacement & 0xFF);
+        byte r1 = (byte) ((replacement >> 8) & 0xFF);
+        byte r2 = (byte) ((replacement >> 16) & 0xFF);
+        byte r3 = (byte) ((replacement >> 24) & 0xFF);
+        for (int i = 0; i <= data.length - 4; i++) {
+            if (data[i] == t0 && data[i + 1] == t1 && data[i + 2] == t2 && data[i + 3] == t3) {
+                data[i] = r0;
+                data[i + 1] = r1;
+                data[i + 2] = r2;
+                data[i + 3] = r3;
+            }
+        }
     }
 
     // --- Binary AXML UTF-16LE String Pool Patcher ---
