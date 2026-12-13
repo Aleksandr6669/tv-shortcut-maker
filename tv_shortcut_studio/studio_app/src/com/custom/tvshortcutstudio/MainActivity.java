@@ -50,6 +50,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 public class MainActivity extends Activity {
     private WebView uiWebView;
@@ -66,10 +68,10 @@ public class MainActivity extends Activity {
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
 
         rootLayout = new FrameLayout(this);
-        rootLayout.setBackgroundColor(Color.parseColor("#0c1018"));
+        rootLayout.setBackgroundColor(Color.parseColor("#0a0d14"));
 
         uiWebView = new WebView(this);
-        uiWebView.setBackgroundColor(Color.parseColor("#0c1018"));
+        uiWebView.setBackgroundColor(Color.parseColor("#0a0d14"));
         WebSettings ws = uiWebView.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
@@ -99,11 +101,19 @@ public class MainActivity extends Activity {
 
         FrameLayout.LayoutParams pLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        pLp.topMargin = 110;
+        pLp.topMargin = 108;
         rootLayout.addView(previewWebView, pLp);
 
         setContentView(rootLayout);
         uiWebView.loadUrl("file:///android_asset/index.html");
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (uiWebView != null) {
+            uiWebView.evaluateJavascript("window.onAppResume && window.onAppResume()", null);
+        }
     }
 
     @Override
@@ -161,7 +171,8 @@ public class MainActivity extends Activity {
             tp.setTypeface(Typeface.DEFAULT_BOLD);
             tp.setTextAlign(Paint.Align.CENTER);
             tp.setTextSize(170);
-            String txt = (label != null && label.trim().length() > 0) ? label.trim().substring(0, Math.min(2, label.trim().length())).toUpperCase() : "TV";
+            String txt = (label != null && label.trim().length() > 0)
+                    ? label.trim().substring(0, Math.min(2, label.trim().length())).toUpperCase() : "TV";
             c.drawText(txt, 256, 315, tp);
         }
         return out;
@@ -207,6 +218,140 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+    private static String fetchText(String urlStr, int maxBytes) {
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(6000);
+            conn.setInstanceFollowRedirects(true);
+            try (InputStream is = conn.getInputStream()) {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int n, total = 0;
+                while ((n = is.read(buf)) > 0 && total < maxBytes) {
+                    bos.write(buf, 0, n);
+                    total += n;
+                }
+                return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+            }
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static Bitmap fetchBitmap(String urlStr) {
+        if (urlStr == null || urlStr.trim().isEmpty()) return null;
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(urlStr.trim()).openConnection();
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(6000);
+            conn.setInstanceFollowRedirects(true);
+            try (InputStream is = conn.getInputStream()) {
+                Bitmap b = BitmapFactory.decodeStream(is);
+                if (b != null && b.getWidth() >= 16) return b;
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private static class SiteMeta {
+        String url;
+        String title;
+        Bitmap icon;
+    }
+
+    // Auto-extracts PWA manifest (short_name/name + largest icon) or HTML title + apple-touch-icon/favicon
+    private static SiteMeta resolveSiteMeta(String rawUrl) throws Exception {
+        String urlStr = rawUrl.trim();
+        if (!urlStr.startsWith("http://") && !urlStr.startsWith("https://")) {
+            urlStr = "https://" + urlStr;
+        }
+        URL base = new URL(urlStr);
+        String host = base.getHost();
+        SiteMeta meta = new SiteMeta();
+        meta.url = urlStr;
+        meta.title = host.replaceFirst("^www\\.", "");
+
+        String html = fetchText(urlStr, 96 * 1024);
+        List<String> iconCandidates = new ArrayList<>();
+
+        // 1. Check PWA manifest (<link rel="manifest" href="...">)
+        Matcher mMan = Pattern.compile("<link[^>]+rel=[\"']manifest[\"'][^>]+href=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html);
+        if (!mMan.find()) {
+            mMan = Pattern.compile("<link[^>]+href=[\"']([^\"']+)[\"'][^>]+rel=[\"']manifest[\"']", Pattern.CASE_INSENSITIVE).matcher(html);
+        }
+        if (mMan.find()) {
+            try {
+                URL manUrl = new URL(base, mMan.group(1));
+                String manJson = fetchText(manUrl.toString(), 64 * 1024);
+                if (!manJson.isEmpty()) {
+                    JSONObject man = new JSONObject(manJson);
+                    String sn = man.optString("short_name", "").trim();
+                    String nm = man.optString("name", "").trim();
+                    if (!sn.isEmpty()) meta.title = sn;
+                    else if (!nm.isEmpty()) meta.title = nm;
+
+                    JSONArray icons = man.optJSONArray("icons");
+                    if (icons != null) {
+                        String bestSrc = null;
+                        int bestSz = -1;
+                        for (int i = 0; i < icons.length(); i++) {
+                            JSONObject ic = icons.optJSONObject(i);
+                            if (ic == null) continue;
+                            String src = ic.optString("src", "");
+                            if (src.isEmpty() || src.endsWith(".svg")) continue;
+                            int sz = 0;
+                            Matcher ms = Pattern.compile("(\\d+)x(\\d+)").matcher(ic.optString("sizes", ""));
+                            if (ms.find()) sz = Integer.parseInt(ms.group(1));
+                            if (sz > bestSz) {
+                                bestSz = sz;
+                                bestSrc = new URL(manUrl, src).toString();
+                            }
+                        }
+                        if (bestSrc != null) iconCandidates.add(bestSrc);
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        // 2. HTML title fallback if still host
+        if (meta.title.equals(host.replaceFirst("^www\\.", ""))) {
+            Matcher mApp = Pattern.compile("<meta[^>]+(?:name=[\"']apple-mobile-web-app-title[\"']|property=[\"']og:site_name[\"'])[^>]+content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html);
+            if (mApp.find()) {
+                String t = mApp.group(1).trim();
+                if (!t.isEmpty()) meta.title = t;
+            } else {
+                Matcher mTitle = Pattern.compile("<title[^>]*>(.*?)</title>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(html);
+                if (mTitle.find()) {
+                    String t = mTitle.group(1).replaceAll("\\s+", " ").trim();
+                    if (!t.isEmpty()) meta.title = t;
+                }
+            }
+        }
+        if (meta.title.length() > 24) meta.title = meta.title.substring(0, 24).trim();
+
+        // 3. HTML icon links + Google high-res favicon fallback
+        Matcher mIcon = Pattern.compile("<link[^>]+rel=[\"'](?:apple-touch-icon|shortcut icon|icon)[\"'][^>]+href=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html);
+        if (mIcon.find()) {
+            try {
+                String href = mIcon.group(1);
+                if (!href.endsWith(".svg")) iconCandidates.add(new URL(base, href).toString());
+            } catch (Exception ignored) {}
+        }
+        iconCandidates.add("https://www.google.com/s2/favicons?sz=128&domain=" + host);
+
+        for (String c : iconCandidates) {
+            Bitmap b = fetchBitmap(c);
+            if (b != null) {
+                meta.icon = b;
+                break;
+            }
+        }
+        return meta;
+    }
+
     private void installApkFile(File apkFile) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
             runOnUiThread(() -> {
@@ -227,54 +372,30 @@ public class MainActivity extends Activity {
 
     private class TvBridge {
 
-        private String normName(String s) {
-            if (s == null) return "";
-            return s.toLowerCase().replaceAll("[^a-zа-яё0-9]+", "");
-        }
-
         @JavascriptInterface
-        public String getInstalledApps() {
+        public String getAllApps() {
             try {
                 PackageManager pm = getPackageManager();
                 Set<String> leanbackPkgs = new HashSet<>();
-                List<String> leanbackNames = new ArrayList<>();
                 Intent lbIntent = new Intent(Intent.ACTION_MAIN);
                 lbIntent.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
                 for (ResolveInfo ri : pm.queryIntentActivities(lbIntent, 0)) {
                     leanbackPkgs.add(ri.activityInfo.packageName);
-                    String nl = normName(ri.loadLabel(pm).toString());
-                    if (nl.length() >= 3) leanbackNames.add(nl);
                 }
 
                 Intent mainIntent = new Intent(Intent.ACTION_MAIN);
                 mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
                 List<ResolveInfo> all = pm.queryIntentActivities(mainIntent, 0);
 
-                Set<String> seenPkgs = new HashSet<>();
-                Set<String> seenNames = new HashSet<>();
+                Set<String> seen = new HashSet<>();
                 List<JSONObject> items = new ArrayList<>();
                 for (ResolveInfo ri : all) {
                     String pkg = ri.activityInfo.packageName;
-                    if (pkg.equals(getPackageName()) || pkg.startsWith("com.tvsc.") || seenPkgs.contains(pkg)) continue;
-                    // Skip apps already present in the Android TV Leanback launcher
-                    if (leanbackPkgs.contains(pkg)) continue;
-                    seenPkgs.add(pkg);
+                    if (pkg.equals(getPackageName()) || pkg.startsWith("com.tvsc.") || seen.contains(pkg)) continue;
+                    seen.add(pkg);
 
                     String label = ri.loadLabel(pm).toString().trim();
-                    String nl = normName(label);
-                    // Skip if a launcher app already has the same or very similar name (e.g. "Glovo" vs "Glovo TV")
-                    boolean dupInLauncher = false;
-                    if (nl.length() >= 3) {
-                        for (String ln : leanbackNames) {
-                            if (ln.equals(nl) || ln.startsWith(nl) || nl.startsWith(ln)) {
-                                dupInLauncher = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (dupInLauncher || seenNames.contains(nl)) continue;
-                    if (!nl.isEmpty()) seenNames.add(nl);
-
+                    boolean hasLb = leanbackPkgs.contains(pkg);
                     String iconB64 = "";
                     try {
                         Bitmap b = drawableToBitmap(ri.loadIcon(pm), 96);
@@ -284,11 +405,17 @@ public class MainActivity extends Activity {
                     JSONObject o = new JSONObject();
                     o.put("pkg", pkg);
                     o.put("label", label);
+                    o.put("hasLeanback", hasLb);
                     o.put("icon", iconB64);
                     items.add(o);
                 }
 
-                Collections.sort(items, (a, b) -> a.optString("label").compareToIgnoreCase(b.optString("label")));
+                Collections.sort(items, (a, b) -> {
+                    boolean al = a.optBoolean("hasLeanback");
+                    boolean bl = b.optBoolean("hasLeanback");
+                    if (al != bl) return al ? 1 : -1;
+                    return a.optString("label").compareToIgnoreCase(b.optString("label"));
+                });
 
                 JSONArray arr = new JSONArray();
                 for (JSONObject o : items) arr.put(o);
@@ -299,80 +426,74 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String fetchSiteMeta(String rawUrl) {
-            JSONObject res = new JSONObject();
+        public String getMyShortcuts() {
             try {
-                String urlStr = rawUrl.trim();
-                if (!urlStr.startsWith("http://") && !urlStr.startsWith("https://")) {
-                    urlStr = "https://" + urlStr;
-                }
-                URL u = new URL(urlStr);
-                String host = u.getHost();
-                String title = host.replaceFirst("^www\\.", "");
-                String iconB64 = "";
-
-                HttpURLConnection conn = (HttpURLConnection) u.openConnection();
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0.0.0 Safari/537.36");
-                conn.setConnectTimeout(7000);
-                conn.setReadTimeout(7000);
-                conn.setInstanceFollowRedirects(true);
-                String html = "";
-                try (InputStream is = conn.getInputStream()) {
-                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                    byte[] buf = new byte[4096];
-                    int n, total = 0;
-                    while ((n = is.read(buf)) > 0 && total < 65536) {
-                        bos.write(buf, 0, n);
-                        total += n;
-                    }
-                    html = new String(bos.toByteArray(), StandardCharsets.UTF_8);
-                } catch (Exception ignored) {}
-
-                Matcher mTitle = Pattern.compile("<title[^>]*>(.*?)</title>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(html);
-                if (mTitle.find()) {
-                    String t = mTitle.group(1).replaceAll("\\s+", " ").trim();
-                    if (!t.isEmpty()) {
-                        if (t.length() > 28) t = t.substring(0, 28).trim();
-                        title = t;
-                    }
-                }
-
-                // Try apple-touch-icon or icon link, fallback to Google favicon service
-                String iconHref = null;
-                Matcher mIcon = Pattern.compile("<link[^>]+rel=[\"'](?:apple-touch-icon|shortcut icon|icon)[\"'][^>]+href=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html);
-                if (mIcon.find()) {
-                    iconHref = new URL(u, mIcon.group(1)).toString();
-                }
-                String[] candidates = iconHref != null
-                        ? new String[]{ iconHref, "https://www.google.com/s2/favicons?sz=128&domain=" + host }
-                        : new String[]{ "https://www.google.com/s2/favicons?sz=128&domain=" + host };
-
-                for (String cand : candidates) {
-                    try {
-                        HttpURLConnection ic = (HttpURLConnection) new URL(cand).openConnection();
-                        ic.setConnectTimeout(5000);
-                        ic.setReadTimeout(5000);
-                        try (InputStream is = ic.getInputStream()) {
-                            Bitmap bmp = BitmapFactory.decodeStream(is);
-                            if (bmp != null && bmp.getWidth() >= 16) {
-                                iconB64 = "data:image/png;base64," + Base64.encodeToString(bitmapToPng(bmp), Base64.NO_WRAP);
-                                break;
+                PackageManager pm = getPackageManager();
+                List<ApplicationInfo> installed = pm.getInstalledApplications(0);
+                List<JSONObject> items = new ArrayList<>();
+                for (ApplicationInfo ai : installed) {
+                    if (!ai.packageName.startsWith("com.tvsc.")) continue;
+                    String label = pm.getApplicationLabel(ai).toString().trim();
+                    String type = "url";
+                    String target = "";
+                    try (ZipFile zf = new ZipFile(ai.sourceDir)) {
+                        ZipEntry ze = zf.getEntry("assets/shortcut.json");
+                        if (ze != null) {
+                            try (InputStream is = zf.getInputStream(ze)) {
+                                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                                byte[] buf = new byte[1024];
+                                int n;
+                                while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                                JSONObject cfg = new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+                                type = cfg.optString("type", "url");
+                                target = cfg.optString("target", "");
                             }
                         }
                     } catch (Exception ignored) {}
-                }
 
-                res.put("ok", true);
-                res.put("url", urlStr);
-                res.put("title", title);
-                res.put("icon", iconB64);
+                    String iconB64 = "";
+                    try {
+                        Bitmap b = drawableToBitmap(pm.getApplicationIcon(ai), 96);
+                        iconB64 = "data:image/png;base64," + Base64.encodeToString(bitmapToPng(b), Base64.NO_WRAP);
+                    } catch (Exception ignored) {}
+
+                    JSONObject o = new JSONObject();
+                    o.put("pkg", ai.packageName);
+                    o.put("label", label);
+                    o.put("type", type);
+                    o.put("target", target);
+                    o.put("icon", iconB64);
+                    items.add(o);
+                }
+                Collections.sort(items, (a, b) -> a.optString("label").compareToIgnoreCase(b.optString("label")));
+                JSONArray arr = new JSONArray();
+                for (JSONObject o : items) arr.put(o);
+                return arr.toString();
             } catch (Exception e) {
-                try {
-                    res.put("ok", false);
-                    res.put("error", e.getMessage());
-                } catch (Exception ignored) {}
+                return "[]";
             }
-            return res.toString();
+        }
+
+        @JavascriptInterface
+        public void openApp(String pkg) {
+            try {
+                PackageManager pm = getPackageManager();
+                Intent i = pm.getLeanbackLaunchIntentForPackage(pkg);
+                if (i == null) i = pm.getLaunchIntentForPackage(pkg);
+                if (i != null) {
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                }
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void uninstallApp(String pkg) {
+            try {
+                Intent i = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception ignored) {}
         }
 
         @JavascriptInterface
@@ -393,16 +514,20 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String buildAndInstallPackage(String targetPkg, String label) {
+        public String buildAndInstallPackage(String targetPkg, String customLabel, String customIconUrl, String existingShortcutPkg) {
             try {
                 PackageManager pm = getPackageManager();
-                Bitmap fg = null;
-                try {
-                    ApplicationInfo ai = pm.getApplicationInfo(targetPkg, 0);
-                    fg = drawableToBitmap(pm.getApplicationIcon(ai), 256);
-                } catch (Exception ignored) {}
+                ApplicationInfo ai = pm.getApplicationInfo(targetPkg, 0);
+                String label = (customLabel != null && !customLabel.trim().isEmpty())
+                        ? customLabel.trim() : pm.getApplicationLabel(ai).toString().trim();
 
-                String newPkg = "com.tvsc.p" + shortHash("pkg:" + targetPkg);
+                Bitmap fg = fetchBitmap(customIconUrl);
+                if (fg == null) {
+                    try { fg = drawableToBitmap(pm.getApplicationIcon(ai), 256); } catch (Exception ignored) {}
+                }
+
+                String newPkg = (existingShortcutPkg != null && existingShortcutPkg.startsWith("com.tvsc."))
+                        ? existingShortcutPkg : ("com.tvsc.p" + shortHash("pkg:" + targetPkg));
                 JSONObject cfg = new JSONObject();
                 cfg.put("type", "package");
                 cfg.put("target", targetPkg);
@@ -415,35 +540,32 @@ public class MainActivity extends Activity {
                         getAssets().open("shortcut_template.apk"),
                         getAssets().open("signing.pk8"),
                         getAssets().open("signing.der"),
-                        newPkg,
-                        label.trim().isEmpty() ? targetPkg : label.trim(),
-                        cfg.toString(),
+                        newPkg, label, cfg.toString(),
                         bitmapToPng(makeIcon512(fg, label)),
                         bitmapToPng(makeBanner640(fg, label)),
                         outApk
                 );
                 installApkFile(outApk);
-                return "{\"ok\":true}";
+                return "{\"ok\":true,\"label\":\"" + label.replace("\"", "'") + "\"}";
             } catch (Exception e) {
                 return "{\"ok\":false,\"error\":\"" + String.valueOf(e.getMessage()).replace("\"", "'") + "\"}";
             }
         }
 
         @JavascriptInterface
-        public String buildAndInstallUrl(String rawUrl, String label, String iconDataUrl) {
+        public String buildAndInstallUrl(String rawUrl, String customLabel, String customIconUrl, String existingShortcutPkg) {
             try {
-                String urlStr = rawUrl.trim();
-                if (!urlStr.startsWith("http://") && !urlStr.startsWith("https://")) urlStr = "https://" + urlStr;
-                Bitmap fg = null;
-                if (iconDataUrl != null && iconDataUrl.contains(",")) {
-                    byte[] bytes = Base64.decode(iconDataUrl.substring(iconDataUrl.indexOf(',') + 1), Base64.DEFAULT);
-                    fg = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                }
+                SiteMeta meta = resolveSiteMeta(rawUrl);
+                String label = (customLabel != null && !customLabel.trim().isEmpty())
+                        ? customLabel.trim() : meta.title;
+                Bitmap fg = fetchBitmap(customIconUrl);
+                if (fg == null) fg = meta.icon;
 
-                String newPkg = "com.tvsc.u" + shortHash("url:" + urlStr);
+                String newPkg = (existingShortcutPkg != null && existingShortcutPkg.startsWith("com.tvsc."))
+                        ? existingShortcutPkg : ("com.tvsc.u" + shortHash("url:" + meta.url));
                 JSONObject cfg = new JSONObject();
                 cfg.put("type", "url");
-                cfg.put("target", urlStr);
+                cfg.put("target", meta.url);
 
                 File outDir = new File(getCacheDir(), "apks");
                 outDir.mkdirs();
@@ -453,15 +575,13 @@ public class MainActivity extends Activity {
                         getAssets().open("shortcut_template.apk"),
                         getAssets().open("signing.pk8"),
                         getAssets().open("signing.der"),
-                        newPkg,
-                        label.trim().isEmpty() ? urlStr : label.trim(),
-                        cfg.toString(),
+                        newPkg, label, cfg.toString(),
                         bitmapToPng(makeIcon512(fg, label)),
                         bitmapToPng(makeBanner640(fg, label)),
                         outApk
                 );
                 installApkFile(outApk);
-                return "{\"ok\":true}";
+                return "{\"ok\":true,\"label\":\"" + label.replace("\"", "'") + "\"}";
             } catch (Exception e) {
                 return "{\"ok\":false,\"error\":\"" + String.valueOf(e.getMessage()).replace("\"", "'") + "\"}";
             }
