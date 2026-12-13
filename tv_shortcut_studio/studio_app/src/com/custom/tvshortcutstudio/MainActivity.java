@@ -228,11 +228,26 @@ public class MainActivity extends Activity {
 
     private static String fetchText(String urlStr, int maxBytes) {
         try {
-            HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
-            conn.setConnectTimeout(6000);
-            conn.setReadTimeout(6000);
-            conn.setInstanceFollowRedirects(true);
+            String cur = urlStr;
+            HttpURLConnection conn = null;
+            for (int hop = 0; hop < 5; hop++) {
+                conn = (HttpURLConnection) new URL(cur).openConnection();
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
+                conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/json,*/*;q=0.8");
+                conn.setRequestProperty("Accept-Language", "ru-RU,ru;q=0.9,uk;q=0.8,en;q=0.7");
+                conn.setConnectTimeout(7000);
+                conn.setReadTimeout(7000);
+                conn.setInstanceFollowRedirects(false);
+                int code = conn.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String loc = conn.getHeaderField("Location");
+                    if (loc == null || loc.isEmpty()) break;
+                    cur = new URL(new URL(cur), loc).toString();
+                    continue;
+                }
+                break;
+            }
+            if (conn == null) return "";
             try (InputStream is = conn.getInputStream()) {
                 ByteArrayOutputStream bos = new ByteArrayOutputStream();
                 byte[] buf = new byte[4096];
@@ -246,6 +261,38 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             return "";
         }
+    }
+
+    private static String cleanTitle(String raw) {
+        if (raw == null) return "";
+        String t = raw.replaceAll("\\s+", " ").trim()
+                .replace("&amp;", "&")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&nbsp;", " ")
+                .replace("&mdash;", "—")
+                .replace("&ndash;", "–");
+        // Strip long marketing suffix after " | ", " — ", " – ", " - "
+        String[] seps = { " | ", " — ", " – ", " - ", " : " };
+        for (String sep : seps) {
+            int idx = t.indexOf(sep);
+            if (idx >= 2) {
+                t = t.substring(0, idx).trim();
+                break;
+            }
+        }
+        if (t.length() > 26) t = t.substring(0, 26).trim();
+        return t;
+    }
+
+    private static String extractMetaContent(String html, String attrPattern) {
+        Pattern p1 = Pattern.compile("<meta[^>]+(?:" + attrPattern + ")[^>]+content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
+        Matcher m1 = p1.matcher(html);
+        if (m1.find()) return m1.group(1).trim();
+        Pattern p2 = Pattern.compile("<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+(?:" + attrPattern + ")", Pattern.CASE_INSENSITIVE);
+        Matcher m2 = p2.matcher(html);
+        if (m2.find()) return m2.group(1).trim();
+        return "";
     }
 
     private static Bitmap fetchBitmap(String urlStr) {
@@ -270,7 +317,7 @@ public class MainActivity extends Activity {
         Bitmap icon;
     }
 
-    // Auto-extracts PWA manifest (short_name/name + largest icon) or HTML title + apple-touch-icon/favicon
+    // Auto-extracts PWA manifest (short_name/name + largest icon) or HTML site_name/title + icon
     private static SiteMeta resolveSiteMeta(String rawUrl) throws Exception {
         String urlStr = rawUrl.trim();
         if (!urlStr.startsWith("http://") && !urlStr.startsWith("https://")) {
@@ -280,9 +327,9 @@ public class MainActivity extends Activity {
         String host = base.getHost();
         SiteMeta meta = new SiteMeta();
         meta.url = urlStr;
-        meta.title = host.replaceFirst("^www\\.", "");
+        meta.title = "";
 
-        String html = fetchText(urlStr, 96 * 1024);
+        String html = fetchText(urlStr, 256 * 1024);
         List<String> iconCandidates = new ArrayList<>();
 
         // 1. Check PWA manifest (<link rel="manifest" href="...">)
@@ -298,8 +345,8 @@ public class MainActivity extends Activity {
                     JSONObject man = new JSONObject(manJson);
                     String sn = man.optString("short_name", "").trim();
                     String nm = man.optString("name", "").trim();
-                    if (!sn.isEmpty()) meta.title = sn;
-                    else if (!nm.isEmpty()) meta.title = nm;
+                    if (!sn.isEmpty()) meta.title = cleanTitle(sn);
+                    else if (!nm.isEmpty()) meta.title = cleanTitle(nm);
 
                     JSONArray icons = man.optJSONArray("icons");
                     if (icons != null) {
@@ -324,23 +371,36 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
         }
 
-        // 2. HTML title fallback if still host
-        if (meta.title.equals(host.replaceFirst("^www\\.", ""))) {
-            Matcher mApp = Pattern.compile("<meta[^>]+(?:name=[\"']apple-mobile-web-app-title[\"']|property=[\"']og:site_name[\"'])[^>]+content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html);
-            if (mApp.find()) {
-                String t = mApp.group(1).trim();
+        // 2. HTML meta site_name / application-name / apple-mobile-web-app-title
+        if (meta.title.isEmpty()) {
+            String t = extractMetaContent(html, "property=[\"']og:site_name[\"']|name=[\"']application-name[\"']|name=[\"']apple-mobile-web-app-title[\"']");
+            if (!t.isEmpty()) meta.title = cleanTitle(t);
+        }
+
+        // 3. HTML <title>
+        if (meta.title.isEmpty()) {
+            Matcher mTitle = Pattern.compile("<title[^>]*>(.*?)</title>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(html);
+            if (mTitle.find()) {
+                String t = cleanTitle(mTitle.group(1));
                 if (!t.isEmpty()) meta.title = t;
-            } else {
-                Matcher mTitle = Pattern.compile("<title[^>]*>(.*?)</title>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(html);
-                if (mTitle.find()) {
-                    String t = mTitle.group(1).replaceAll("\\s+", " ").trim();
-                    if (!t.isEmpty()) meta.title = t;
-                }
             }
         }
-        if (meta.title.length() > 24) meta.title = meta.title.substring(0, 24).trim();
 
-        // 3. HTML icon links + Google high-res favicon fallback
+        // 4. og:title fallback
+        if (meta.title.isEmpty()) {
+            String t = extractMetaContent(html, "property=[\"']og:title[\"']");
+            if (!t.isEmpty()) meta.title = cleanTitle(t);
+        }
+
+        // 5. Last-resort clean brand name from host (without .com/.ua/etc.)
+        if (meta.title.isEmpty()) {
+            String h = host.replaceFirst("^(?:www|m|web)\\.", "");
+            int dot = h.indexOf('.');
+            if (dot > 0) h = h.substring(0, dot);
+            meta.title = h.length() > 0 ? (Character.toUpperCase(h.charAt(0)) + h.substring(1)) : host;
+        }
+
+        // 6. HTML icon links + Google high-res favicon fallback
         Matcher mIcon = Pattern.compile("<link[^>]+rel=[\"'](?:apple-touch-icon|shortcut icon|icon)[\"'][^>]+href=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html);
         if (mIcon.find()) {
             try {
