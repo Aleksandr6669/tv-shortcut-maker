@@ -186,6 +186,10 @@
       <div class="row">
         <input id="siteUrl" type="url" placeholder="https://example.com" value="https://glovoapp.com">
       </div>
+      <div class="row" style="margin-bottom:22px">
+        <div style="font-size:14px;color:rgba(255,255,255,0.58);white-space:nowrap">Управление сайтом:</div>
+        <button id="siteNavBtn" class="btn" style="flex:1;text-align:left" onclick="toggleSiteNavMode()">Стандартное (пульт)</button>
+      </div>
       <div style="display:flex;gap:12px;justify-content:flex-end">
         <button class="btn" onclick="openPreview()">Посмотреть сайт</button>
         <button class="btn primary" onclick="installSite()">Установить в лаунчер</button>
@@ -382,6 +386,18 @@
   }
   window.onPreviewClosed = () => document.getElementById('previewBar').classList.remove('open');
 
+  let siteNavMode = 'focus';
+  function toggleSiteNavMode() {
+    const order = ['focus', 'site', 'cursor'];
+    const labels = {
+      focus: 'Стандартное (пульт)',
+      site: 'Управление сайта (без выделения)',
+      cursor: 'Виртуальный курсор'
+    };
+    siteNavMode = order[(order.indexOf(siteNavMode) + 1) % order.length];
+    document.getElementById('siteNavBtn').textContent = labels[siteNavMode];
+  }
+
   function installSite() {
     if (!window.AndroidTV) return;
     const url = document.getElementById('siteUrl').value.trim();
@@ -389,7 +405,7 @@
     closePreview();
     showToast('Загружаю данные сайта и собираю APK...');
     setTimeout(() => {
-      const res = JSON.parse(window.AndroidTV.buildAndInstallUrl(url, '', '', '', 'focus'));
+      const res = JSON.parse(window.AndroidTV.buildAndInstallUrl(url, '', '', '', siteNavMode));
       if (!res.ok) showToast('Ошибка: ' + (res.error || 'не удалось собрать'));
     }, 60);
   }
