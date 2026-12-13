@@ -9,11 +9,13 @@ import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
-import java.security.KeyStore;
+import java.security.KeyFactory;
 import java.security.MessageDigest;
 import java.security.PrivateKey;
 import java.security.Signature;
+import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -27,7 +29,8 @@ public class ApkBuilder {
 
     public static void buildAndSignApk(
             InputStream templateApkStream,
-            InputStream p12Stream,
+            InputStream pk8Stream,
+            InputStream certDerStream,
             String newPackageName,
             String newAppLabel,
             String shortcutJson,
@@ -60,11 +63,10 @@ public class ApkBuilder {
         if (iconPng != null) entries.put("res/drawable/ic_launcher.png", iconPng);
         if (bannerPng != null) entries.put("res/drawable/tv_banner.png", bannerPng);
 
-        // 4. Load PKCS#12 signing key & certificate
-        KeyStore ks = KeyStore.getInstance("PKCS12");
-        ks.load(p12Stream, "tvstudio".toCharArray());
-        PrivateKey privateKey = (PrivateKey) ks.getKey("tvstudio", "tvstudio".toCharArray());
-        X509Certificate cert = (X509Certificate) ks.getCertificate("tvstudio");
+        // 4. Load raw PKCS#8 private key & X.509 DER certificate (works on all Android versions)
+        byte[] pk8Bytes = readAll(pk8Stream);
+        PrivateKey privateKey = KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(pk8Bytes));
+        X509Certificate cert = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(certDerStream);
 
         // 5. Build MANIFEST.MF and CERT.SF (JAR v1 signing with SHA-256)
         MessageDigest sha256 = MessageDigest.getInstance("SHA-256");

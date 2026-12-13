@@ -227,30 +227,54 @@ public class MainActivity extends Activity {
 
     private class TvBridge {
 
+        private String normName(String s) {
+            if (s == null) return "";
+            return s.toLowerCase().replaceAll("[^a-zа-яё0-9]+", "");
+        }
+
         @JavascriptInterface
         public String getInstalledApps() {
             try {
                 PackageManager pm = getPackageManager();
                 Set<String> leanbackPkgs = new HashSet<>();
+                List<String> leanbackNames = new ArrayList<>();
                 Intent lbIntent = new Intent(Intent.ACTION_MAIN);
                 lbIntent.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
                 for (ResolveInfo ri : pm.queryIntentActivities(lbIntent, 0)) {
                     leanbackPkgs.add(ri.activityInfo.packageName);
+                    String nl = normName(ri.loadLabel(pm).toString());
+                    if (nl.length() >= 3) leanbackNames.add(nl);
                 }
 
                 Intent mainIntent = new Intent(Intent.ACTION_MAIN);
                 mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
                 List<ResolveInfo> all = pm.queryIntentActivities(mainIntent, 0);
 
-                Set<String> seen = new HashSet<>();
+                Set<String> seenPkgs = new HashSet<>();
+                Set<String> seenNames = new HashSet<>();
                 List<JSONObject> items = new ArrayList<>();
                 for (ResolveInfo ri : all) {
                     String pkg = ri.activityInfo.packageName;
-                    if (pkg.equals(getPackageName()) || seen.contains(pkg)) continue;
-                    seen.add(pkg);
+                    if (pkg.equals(getPackageName()) || pkg.startsWith("com.tvsc.") || seenPkgs.contains(pkg)) continue;
+                    // Skip apps already present in the Android TV Leanback launcher
+                    if (leanbackPkgs.contains(pkg)) continue;
+                    seenPkgs.add(pkg);
 
-                    String label = ri.loadLabel(pm).toString();
-                    boolean hasLb = leanbackPkgs.contains(pkg);
+                    String label = ri.loadLabel(pm).toString().trim();
+                    String nl = normName(label);
+                    // Skip if a launcher app already has the same or very similar name (e.g. "Glovo" vs "Glovo TV")
+                    boolean dupInLauncher = false;
+                    if (nl.length() >= 3) {
+                        for (String ln : leanbackNames) {
+                            if (ln.equals(nl) || ln.startsWith(nl) || nl.startsWith(ln)) {
+                                dupInLauncher = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (dupInLauncher || seenNames.contains(nl)) continue;
+                    if (!nl.isEmpty()) seenNames.add(nl);
+
                     String iconB64 = "";
                     try {
                         Bitmap b = drawableToBitmap(ri.loadIcon(pm), 96);
@@ -260,18 +284,11 @@ public class MainActivity extends Activity {
                     JSONObject o = new JSONObject();
                     o.put("pkg", pkg);
                     o.put("label", label);
-                    o.put("hasLeanback", hasLb);
                     o.put("icon", iconB64);
                     items.add(o);
                 }
 
-                // Sort: sideloaded (no Leanback) first, then alphabetically
-                Collections.sort(items, (a, b) -> {
-                    boolean al = a.optBoolean("hasLeanback");
-                    boolean bl = b.optBoolean("hasLeanback");
-                    if (al != bl) return al ? 1 : -1;
-                    return a.optString("label").compareToIgnoreCase(b.optString("label"));
-                });
+                Collections.sort(items, (a, b) -> a.optString("label").compareToIgnoreCase(b.optString("label")));
 
                 JSONArray arr = new JSONArray();
                 for (JSONObject o : items) arr.put(o);
@@ -396,7 +413,8 @@ public class MainActivity extends Activity {
 
                 ApkBuilder.buildAndSignApk(
                         getAssets().open("shortcut_template.apk"),
-                        getAssets().open("signing.p12"),
+                        getAssets().open("signing.pk8"),
+                        getAssets().open("signing.der"),
                         newPkg,
                         label.trim().isEmpty() ? targetPkg : label.trim(),
                         cfg.toString(),
@@ -433,7 +451,8 @@ public class MainActivity extends Activity {
 
                 ApkBuilder.buildAndSignApk(
                         getAssets().open("shortcut_template.apk"),
-                        getAssets().open("signing.p12"),
+                        getAssets().open("signing.pk8"),
+                        getAssets().open("signing.der"),
                         newPkg,
                         label.trim().isEmpty() ? urlStr : label.trim(),
                         cfg.toString(),
