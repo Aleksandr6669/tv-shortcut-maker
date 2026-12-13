@@ -464,6 +464,7 @@ public class MainActivity extends Activity {
                     String label = pm.getApplicationLabel(ai).toString().trim();
                     String type = "url";
                     String target = "";
+                    String navMode = "focus";
                     try (ZipFile zf = new ZipFile(ai.sourceDir)) {
                         ZipEntry ze = zf.getEntry("assets/shortcut.json");
                         if (ze != null) {
@@ -475,6 +476,7 @@ public class MainActivity extends Activity {
                                 JSONObject cfg = new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8));
                                 type = cfg.optString("type", "url");
                                 target = cfg.optString("target", "");
+                                navMode = cfg.optString("navMode", "focus");
                             }
                         }
                     } catch (Exception ignored) {}
@@ -490,6 +492,7 @@ public class MainActivity extends Activity {
                     o.put("label", label);
                     o.put("type", type);
                     o.put("target", target);
+                    o.put("navMode", navMode);
                     o.put("icon", iconB64);
                     items.add(o);
                 }
@@ -581,7 +584,7 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String buildAndInstallUrl(String rawUrl, String customLabel, String customIconUrl, String existingShortcutPkg) {
+        public String buildAndInstallUrl(String rawUrl, String customLabel, String customIconUrl, String existingShortcutPkg, String navMode) {
             try {
                 SiteMeta meta = resolveSiteMeta(rawUrl);
                 String label = (customLabel != null && !customLabel.trim().isEmpty())
@@ -594,6 +597,7 @@ public class MainActivity extends Activity {
                 JSONObject cfg = new JSONObject();
                 cfg.put("type", "url");
                 cfg.put("target", meta.url);
+                cfg.put("navMode", "cursor".equals(navMode) ? "cursor" : "focus");
 
                 File outDir = new File(getCacheDir(), "apks");
                 outDir.mkdirs();

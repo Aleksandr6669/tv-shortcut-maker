@@ -208,6 +208,10 @@
     <input id="eName" type="text" style="width:100%">
     <label for="eIconUrl">Ссылка на новую иконку PNG/JPG (необязательно):</label>
     <input id="eIconUrl" type="url" placeholder="https://.../icon.png" style="width:100%">
+    <div id="eNavRow" class="hidden" style="margin-top:16px">
+      <label>Управление сайтом:</label>
+      <button id="eNavBtn" class="btn" style="width:100%;text-align:left" onclick="toggleNavMode()"></button>
+    </div>
     <div class="actions">
       <button id="eSaveBtn" class="btn primary" onclick="saveShortcut()">Сохранить и обновить</button>
     </div>
@@ -219,6 +223,7 @@
 <script>
   let curTab = 'apps';
   let editItem = null;
+  let editNavMode = 'focus';
 
   function showToast(msg) {
     const t = document.getElementById('toast');
@@ -293,7 +298,7 @@
           '<div class="name">' + escapeHtml(s.label) + '</div>' +
           '<div class="sub">' + escapeHtml(s.target || s.pkg) + '</div>' +
           '<span class="badge ' + (s.type === 'url' ? 'site' : 'ok') + '">' +
-            (s.type === 'url' ? 'Сайт' : 'Приложение') +
+            (s.type === 'url' ? (s.navMode === 'cursor' ? 'Сайт · Курсор' : 'Сайт · Пульт') : 'Приложение') +
           '</span>' +
         '</div>';
       el.onclick = () => openEdit(s);
@@ -302,13 +307,27 @@
     });
   }
 
+  function updateNavBtn() {
+    document.getElementById('eNavBtn').textContent = editNavMode === 'cursor'
+      ? 'Виртуальная мышь (курсор стрелками)'
+      : 'Стандартное (управление пультом)';
+  }
+  function toggleNavMode() {
+    editNavMode = editNavMode === 'cursor' ? 'focus' : 'cursor';
+    updateNavBtn();
+  }
+
   function openEdit(s) {
     editItem = s;
+    editNavMode = s.navMode || 'focus';
     document.getElementById('eIcon').src = s.icon || '';
     document.getElementById('eTitle').textContent = s.label;
     document.getElementById('eTarget').textContent = s.target || s.pkg;
     document.getElementById('eName').value = s.label;
     document.getElementById('eIconUrl').value = '';
+    const isSite = s.type === 'url';
+    document.getElementById('eNavRow').classList.toggle('hidden', !isSite);
+    if (isSite) updateNavBtn();
     document.getElementById('editModal').classList.add('open');
     document.getElementById('eSaveBtn').focus();
   }
@@ -331,11 +350,12 @@
     const name = document.getElementById('eName').value.trim() || editItem.label;
     const iconUrl = document.getElementById('eIconUrl').value.trim();
     const item = editItem;
+    const nav = editNavMode;
     closeEdit();
     showToast('Обновляю ярлык ' + name + '...');
     setTimeout(() => {
       const res = item.type === 'url'
-        ? JSON.parse(window.AndroidTV.buildAndInstallUrl(item.target, name, iconUrl, item.pkg))
+        ? JSON.parse(window.AndroidTV.buildAndInstallUrl(item.target, name, iconUrl, item.pkg, nav))
         : JSON.parse(window.AndroidTV.buildAndInstallPackage(item.target, name, iconUrl, item.pkg));
       if (!res.ok) showToast('Ошибка: ' + (res.error || ''));
     }, 60);
@@ -363,7 +383,7 @@
     closePreview();
     showToast('Загружаю данные сайта и собираю APK...');
     setTimeout(() => {
-      const res = JSON.parse(window.AndroidTV.buildAndInstallUrl(url, '', '', ''));
+      const res = JSON.parse(window.AndroidTV.buildAndInstallUrl(url, '', '', '', 'focus'));
       if (!res.ok) showToast('Ошибка: ' + (res.error || 'не удалось собрать'));
     }, 60);
   }

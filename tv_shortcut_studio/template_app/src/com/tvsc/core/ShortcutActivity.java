@@ -3,15 +3,22 @@ package com.tvsc.core;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import org.json.JSONObject;
@@ -22,6 +29,39 @@ import java.nio.charset.StandardCharsets;
 
 public class ShortcutActivity extends Activity {
     private WebView webView;
+    private boolean cursorMode = false;
+    private float curX = 640f, curY = 360f;
+    private CursorOverlay cursorOverlay;
+
+    private class CursorOverlay extends View {
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path arrow = new Path();
+
+        CursorOverlay() {
+            super(ShortcutActivity.this);
+            fill.setColor(Color.WHITE);
+            fill.setStyle(Paint.Style.FILL);
+            stroke.setColor(Color.parseColor("#0ea5e9"));
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeWidth(3.5f);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            arrow.reset();
+            arrow.moveTo(curX, curY);
+            arrow.lineTo(curX, curY + 30);
+            arrow.lineTo(curX + 9, curY + 23);
+            arrow.lineTo(curX + 16, curY + 34);
+            arrow.lineTo(curX + 21, curY + 31);
+            arrow.lineTo(curX + 14, curY + 20);
+            arrow.lineTo(curX + 24, curY + 19);
+            arrow.close();
+            canvas.drawPath(arrow, fill);
+            canvas.drawPath(arrow, stroke);
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -29,6 +69,7 @@ public class ShortcutActivity extends Activity {
 
         String type = "url";
         String target = "https://example.com";
+        String navMode = "focus";
         try (InputStream is = getAssets().open("shortcut.json")) {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[1024];
@@ -37,6 +78,7 @@ public class ShortcutActivity extends Activity {
             JSONObject obj = new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8));
             type = obj.optString("type", "url");
             target = obj.optString("target", target);
+            navMode = obj.optString("navMode", "focus");
         } catch (Exception e) {
             Toast.makeText(this, "Ошибка конфига: " + e.getMessage(), Toast.LENGTH_LONG).show();
             finish();
@@ -57,11 +99,14 @@ public class ShortcutActivity extends Activity {
             return;
         }
 
+        cursorMode = "cursor".equals(navMode);
+
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
 
+        FrameLayout root = new FrameLayout(this);
         webView = new WebView(this);
         webView.setBackgroundColor(Color.BLACK);
         WebSettings ws = webView.getSettings();
@@ -82,8 +127,56 @@ public class ShortcutActivity extends Activity {
 
         webView.setWebViewClient(new WebViewClient());
         webView.setWebChromeClient(new WebChromeClient());
-        setContentView(webView);
+        root.addView(webView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        if (cursorMode) {
+            cursorOverlay = new CursorOverlay();
+            root.addView(cursorOverlay, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        setContentView(root);
         webView.loadUrl(target);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (cursorMode && webView != null && event.getAction() == KeyEvent.ACTION_DOWN) {
+            int code = event.getKeyCode();
+            float step = 36f;
+            int w = Math.max(1, webView.getWidth());
+            int h = Math.max(1, webView.getHeight());
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                curX = Math.max(0, curX - step);
+                cursorOverlay.invalidate();
+                return true;
+            } else if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                curX = Math.min(w - 10, curX + step);
+                cursorOverlay.invalidate();
+                return true;
+            } else if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                if (curY <= 60) webView.scrollBy(0, -140);
+                curY = Math.max(0, curY - step);
+                cursorOverlay.invalidate();
+                return true;
+            } else if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (curY >= h - 80) webView.scrollBy(0, 140);
+                curY = Math.min(h - 10, curY + step);
+                cursorOverlay.invalidate();
+                return true;
+            } else if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                long t = SystemClock.uptimeMillis();
+                MotionEvent down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, curX, curY, 0);
+                MotionEvent up = MotionEvent.obtain(t, t + 40, MotionEvent.ACTION_UP, curX, curY, 0);
+                webView.dispatchTouchEvent(down);
+                webView.dispatchTouchEvent(up);
+                down.recycle();
+                up.recycle();
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override
